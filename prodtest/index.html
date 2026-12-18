@@ -1,0 +1,9 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>JRT App</title>
+<meta http-equiv="refresh" content="2; url=../"></head>
+<body style="font-family:sans-serif;padding:24px">The JRT App has moved - opening it… <a href="../">Open the JRT App</a>
+<script>
+if (navigator.serviceWorker) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => {
+  if (r.scope.indexOf('/prodtest/') >= 0) r.unregister(); }));
+setTimeout(() => location.replace('../'), 1500);
+</script></body></html>
