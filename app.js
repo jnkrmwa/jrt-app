@@ -2221,6 +2221,7 @@
               : `<button class="btn small secondary" data-top="swapCancel">✕ Take back the request</button>`}</div></div>` : ''}
           <div class="actions" style="flex-wrap:wrap;gap:6px;margin:8px 0">
             ${t.canVolunteer ? `<button class="btn small" data-top="volunteer">${t.assigned ? '🙋 I\'ll help (2nd person)' : '🙋 I\'ll take this'}</button>` : ''}
+            ${t.canPick ? `<button class="btn small secondary" data-top="pick">🎲 Pick at random</button>` : ''}
             ${t.canDone ? `<button class="btn small" data-top="done">✅ Mark done</button>` : ''}
             ${t.canSwap && (r.swapWith || []).length ? `<select data-tswap style="max-width:290px"><option value="">🤝 Ask someone to swap…</option>${r.swapWith.filter(m => !t.private || (r.assoc || []).includes(m.login)).map(m => `<option value="${esc(m.login)}">${esc(m.label)}${hadTurn(t, m)}</option>`).join('')}</select>` : ''}
             ${t.canPass ? `<button class="btn small secondary" data-top="pass">➡️ I can't this time, pass it on</button>` : ''}
@@ -2329,6 +2330,11 @@
         const op = b.dataset.top;
         if (op === 'waSend') return confirm('Send this ready message to ' + (t.assigned.login === r.me ? 'you' : t.assigned.label) + ' on WhatsApp, to forward it from their own number?\n\nIt takes about a minute to arrive.') &&
           act2({ id: t.id, op }, b, '📨 Sent - it comes on WhatsApp in about a minute');
+        if (op === 'pick') return confirm('Let the app pick ' + (t.assigned || t.people !== 2 ? 'someone' : 'two people') + ' at random for this task? ' +
+            'It picks from those with the fewest tasks and none recently, and tells them by popup and WhatsApp.') && (async () => {
+          b.disabled = true;
+          try { const x = await api('buildingTaskAction', { id: t.id, op }); toast('🎲 Picked: ' + x.picked.join(' + ')); show('building'); }
+          catch (e) { toast(e.message); b.disabled = false; } })();
         if (op === 'edit') { drop(); return showTaskForm(r, t); }
         if (op === 'done') { closeTask(); return showTaskDone(r, t); }
         if (op === 'claim') {
@@ -2568,7 +2574,7 @@
             ${rnd ? '' : `<button type="button" class="linkbtn" data-tup="${i}" ${i ? '' : 'disabled'} aria-label="Move up">⬆️</button>`}<button type="button" class="linkbtn" data-tdel="${i}" aria-label="Remove">✕</button></div>`).join('')}
           ${rest.length ? `<select id="pTadd" aria-label="Add a member" style="margin-top:8px"><option value="">➕ Add a member…</option>${rest.map(o => `<option value="${esc(o.login)}">${esc(o.label)}</option>`).join('')}</select>` : ''}
           ${team.length ? `<button type="button" class="btn small secondary" id="pTall" style="margin-top:8px">➕ Add all Association and committee members (${team.length})</button>` : ''}
-          <div class="hint">${rnd ? 'The app picks by chance when the task is made (one member, or two for a 2-person task) and tells them by popup and WhatsApp. It picks from the half of the members who had the fewest tasks in the last 12 months, so those with few or no tasks get the next ones, and never the same person twice in a row for this template. Someone who cannot do it passes it on, and the app picks another.'
+          <div class="hint">${rnd ? 'The app picks by chance when the task is made (one member, or two for a 2-person task) and tells them by popup and WhatsApp. It picks from the half of the members who had the fewest tasks in the last 12 months, and of those the ones whose last task was longest ago. Anyone who had a task in the last 30 days comes last, and never the same person twice in a row for this template. Someone who cannot do it passes it on, and the app picks another.'
             : 'Each new task goes to the next member, who gets a popup and a WhatsApp. Someone who cannot do it passes it on and gets the turn after that.'}</div>`;
         $('#pTurn').querySelectorAll('[data-tup]').forEach(b => b.onclick = () => { const i = Number(b.dataset.tup); [turns[i - 1], turns[i]] = [turns[i], turns[i - 1]]; drawAssign(); });
         $('#pTurn').querySelectorAll('[data-tdel]').forEach(b => b.onclick = () => { turns.splice(Number(b.dataset.tdel), 1); drawAssign(); });
