@@ -1290,7 +1290,7 @@
       .filter(f => f[0] === 'all' || f[2]);
     const shown = r.members.filter(m => memberFilter === 'all' || m.state === memberFilter);
     view.innerHTML = `
-      <div class="row"><h1>Admin · ${towerName(r.tower)}</h1><button class="btn small" id="upiAdd" title="Add a UPI id / name / mobile of a flat to Setup">➕ UPI info</button></div>${sub}${towerSeg(r.tower)}
+      <div class="row"><h1>Admin · ${towerName(r.tower)}</h1></div>${sub}${towerSeg(r.tower)}
       <div class="filters">${filters.map(f => `<button class="chip ${f[0] === memberFilter ? 'on' : ''}" data-f="${esc(f[0])}">${f[1]} ${f[2]}</button>`).join('')}</div>
       <input id="mSearch" placeholder="Search flat or name" style="margin-bottom:10px">
       <div class="card ledger-card"><div class="ledger-wrap"><table class="ledger members">
@@ -1312,8 +1312,6 @@
     const byLogin = {};
     r.members.forEach(m => { byLogin[m.login] = m; });
     view.querySelectorAll('tr[data-login]').forEach(tr => tr.onclick = () => showMember(byLogin[tr.dataset.login]));
-    $('#upiAdd').onclick = () => showUpiAdd({});
-    if (upiPrefill) { const p = upiPrefill; upiPrefill = null; showUpiAdd(p); }
   }
 
   // ➕ UPI info (2026-12-24): one new row in Setup > UPI (FlatNo | Type | Value), so the statement run finds the flat of a
@@ -1327,7 +1325,7 @@
     const m = document.createElement('div');
     m.className = 'modal';
     const type = Object.keys(UPI_HINT).includes(p.type) ? p.type : 'UPI-ID';
-    m.innerHTML = `<div class="sheet" role="dialog" aria-label="Add UPI info">
+    m.innerHTML = `<div class="sheet" role="dialog" aria-label="Add UPI info" style="max-height:92vh;overflow:auto">
       <div class="row"><h2 style="margin:0">➕ UPI info</h2><button class="linkbtn" data-x aria-label="Close" style="font-size:24px">✕</button></div>
       <div class="hint" style="margin:6px 0 10px">Adds one row to Setup → UPI. The next statement run then finds this flat by itself.</div>
       <label for="uFlat">Flat No</label><select id="uFlat"><option value="">Loading flats…</option></select>
@@ -1336,7 +1334,8 @@
       <label for="uVal" style="margin-top:10px">Value</label><input id="uVal" autocomplete="off" value="${esc(p.value || '')}">
       <div class="hint" id="uHint" style="margin-top:6px"></div>
       <div class="err" id="uErr"></div>
-      <button class="btn" id="uSave" style="margin-top:10px">Save to Setup</button></div>`;
+      <button class="btn" id="uSave" style="margin-top:10px">Save to Setup</button>
+      <div id="uSug"></div></div>`;
     document.body.appendChild(m);
     const close = () => m.remove();
     m.onclick = e => { if (e.target === m) close(); };
@@ -1345,16 +1344,74 @@
     m.querySelector('#uType').onchange = hint; hint();
     const sel = m.querySelector('#uFlat');
     api('adminSetupUpi', { list: 1 }).then(r => {
-      sel.innerHTML = '<option value="">– choose the flat –</option>' + r.flats.map(f =>
-        `<option value="${esc(f.flat)}" ${f.flat === p.flat ? 'selected' : ''}>${esc(f.flat)}${f.name ? ' · ' + esc(f.name) : ''}</option>`).join('');
+      const opts = chosen => '<option value="">– choose the flat –</option>' + r.flats.map(f =>
+        `<option value="${esc(f.flat)}" ${f.flat === chosen ? 'selected' : ''}>${esc(f.flat)}${f.name ? ' · ' + esc(f.name) : ''}</option>`).join('');
+      sel.innerHTML = opts(p.flat);
+      upiSuggest(m, r.suggestions || [], opts);
     }).catch(e => { m.querySelector('#uErr').textContent = e.message; });
     m.querySelector('#uSave').onclick = async () => {
       const b = m.querySelector('#uSave'), err = m.querySelector('#uErr');
       b.disabled = true; err.textContent = '';
       try {
         const r = await api('adminSetupUpi', { flat: m.querySelector('#uFlat').value, type: m.querySelector('#uType').value, value: m.querySelector('#uVal').value });
-        close(); toast(`✅ Saved: ${r.flat} · ${r.type} ${r.value}`);
+        close(); toast(`✅ Saved: ${r.flat} · ${r.type} ${r.value} - the statement is checked again now`);
       } catch (e) { err.textContent = e.message; b.disabled = false; }
+    };
+  }
+
+  // Suggested from recent payments (user 2027-01-01): the phone's no-flat check (credits of a maintenance amount with no
+  // flat) with a guessed flat and the UPI id / name to add - tick any number, correct them, Save selected (one call).
+  function upiSuggest(m, list, opts) {
+    const box = m.querySelector('#uSug');
+    // one card per payment (key = date|amount|text, then |Type): its flat + a checkbox line per Type (UPI-ID first, Name)
+    const groups = [];
+    list.forEach(x => {
+      const k = String(x.key).split('|').slice(0, 3).join('|');
+      let g = groups.find(y => y.k === k);
+      if (!g) groups.push(g = { k, x, lines: [] });
+      g.lines.push(x);
+    });
+    groups.forEach(g => g.lines.sort((a, b) => (a.type === 'UPI-ID' ? 0 : 1) - (b.type === 'UPI-ID' ? 0 : 1)));
+    if (!groups.length) { box.innerHTML = ''; return; }
+    const line = (y, gi, li) => `<div class="row" data-line="${gi}-${li}" style="gap:6px;margin-top:6px;justify-content:flex-start">
+        <input type="checkbox" data-c style="width:20px;height:20px;flex:none">
+        <select data-t style="width:auto;flex:none">${Object.keys(UPI_HINT).map(t => `<option ${t === y.type ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <input data-v autocomplete="off" value="${esc(y.value)}" style="flex:1;min-width:0"></div><div class="err" data-e></div>`;
+    box.innerHTML = `<hr style="margin:18px 0 10px;border:0;border-top:2px solid #999">
+      <h3 style="margin:0 0 4px">💡 Suggested from recent payments (${groups.length})</h3>
+      <div class="hint" style="margin-bottom:8px">Maintenance received, but no flat found. Check the flat, tick the UPI-ID and/or Name to add, then Save selected.</div>
+      ${groups.map((g, gi) => `<div class="card" data-sug="${gi}" style="padding:10px;margin:8px 0">
+        <b>${esc(g.x.date)} · ${rupees(g.x.amount)}</b>
+        <div class="muted" style="font-size:12px;word-break:break-all;margin:4px 0">${esc(g.x.desc)}</div>
+        ${g.x.why ? `<div class="muted" style="font-size:12px">🤔 ${esc(g.x.why)}${g.x.alt ? ' · or ' + esc(g.x.alt) + '?' : ''}</div>` : '<div class="muted" style="font-size:12px">🤔 no guess - choose the flat</div>'}
+        <select data-f style="margin-top:6px">${opts(g.x.flat)}</select>
+        ${g.lines.map((y, li) => line(y, gi, li)).join('')}</div>`).join('')}
+      <button class="btn" id="uSaveAll" style="margin-top:6px" disabled>💾 Save selected (0)</button>`;
+    const btn = box.querySelector('#uSaveAll');
+    const picked = () => [...box.querySelectorAll('[data-line]')].filter(l => l.querySelector('[data-c]').checked);
+    const count = () => { const n = picked().length; btn.textContent = `💾 Save selected (${n})`; btn.disabled = !n; };
+    box.addEventListener('change', e => { if (e.target.matches('[data-c]')) count(); });
+    box.addEventListener('input', e => {                          // editing a line ticks it
+      const l = e.target.closest('[data-line]');
+      if (l && !e.target.matches('[data-c]')) { l.querySelector('[data-c]').checked = true; count(); }
+    });
+    btn.onclick = async () => {
+      const lines = picked();
+      const items = lines.map(l => ({ flat: l.closest('[data-sug]').querySelector('[data-f]').value,
+        type: l.querySelector('[data-t]').value, value: l.querySelector('[data-v]').value }));
+      btn.disabled = true; btn.textContent = 'Saving…';
+      try {
+        const r = await api('adminSetupUpi', { items });
+        let ok = 0;
+        r.results.forEach((x, i) => {
+          const l = lines[i], err = l.nextElementSibling;
+          if (x.ok) { ok++; const card = l.closest('[data-sug]'); err.remove(); l.remove(); if (!card.querySelector('[data-line]')) card.remove(); }
+          else err.textContent = '❌ ' + x.error;
+        });
+        toast((ok === items.length ? `✅ Saved ${ok} to Setup` : `Saved ${ok} of ${items.length} - see the ❌ lines`) + (ok ? ' - the statement is checked again now' : ''));
+        if (!box.querySelector('[data-sug]')) box.innerHTML = '<div class="hint" style="margin-top:14px">✅ All suggestions saved.</div>';
+        else count();
+      } catch (e) { toast(e.message); count(); }
     };
   }
 
@@ -1511,7 +1568,9 @@
     const bk = st.bank, signed = n => (n > 0 ? '+' : '−') + rupees(Math.abs(n));
     const ago = d => d === 0 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago';
     view.innerHTML = `
-      <div class="row"><h1>Bank statement</h1><button class="btn small secondary" id="bRefresh">↻ Refresh</button></div>
+      <div class="row"><h1>Bank statement</h1><div class="row" style="gap:6px">${me.isAdmin
+        ? '<button class="btn small" id="bUpiAdd" title="Add a UPI id / name / mobile of a flat to Setup">➕ UPI info</button>' : ''}
+        <button class="btn small secondary" id="bRefresh">↻ Refresh</button></div></div>
       ${ap ? ap.html : ''}
       <div class="card">
         <div class="row"><div><div class="muted">Loaded up to</div>
@@ -1561,6 +1620,8 @@
           <td>${u.pdf && !u.from ? '📄 PDF' : esc(u.from) + ' – ' + esc(u.to)}${u.pdf ? `<div class="sub">${esc(PDF_STATUS[u.pdfStatus] || u.pdfStatus)}</div>` : ''}</td>
           <td class="c">${u.pdf && !u.from ? '' : u.newRows}</td><td class="n">${u.pdf && !u.from ? '' : rupees(u.credits)}</td></tr>`).join('')}</tbody>
       </table></div></div>` : '<div class="card muted">No uploads from the app yet.</div>'}`;
+    if ($('#bUpiAdd')) $('#bUpiAdd').onclick = () => showUpiAdd({});   // unknown UPI payments are found here (user 2027-01-01)
+    if (upiPrefill && me.isAdmin) { const p = upiPrefill; upiPrefill = null; showUpiAdd(p); }   // from the 'which flat?' popup
     $('#bRefresh').onclick = () => show('bank');
     if (ap) bindAutoPay(ap);
     if ($('#bBalSave')) $('#bBalSave').onclick = async () => {
@@ -1897,11 +1958,10 @@
   function linkTab(link) {                                  // sets the Building section / service filter; returns the tab
     if (link === 'bank-autopay') { apOpen = true; return 'bank'; }               // Saturday 'auto pay to renew' popup / WhatsApp
     if (link === 'admin-scheduled') { adminView = 'scheduled'; return 'admin'; }   // greeting ready / please write popups
-    if (/^admin-upi([~/]|$)/.test(String(link || ''))) {     // #admin-upi/<flat>/<type>/<value>: Admin > ➕ UPI info, filled in
+    if (/^admin-upi([~/]|$)/.test(String(link || ''))) {     // #admin-upi/<flat>/<type>/<value>: Bank > ➕ UPI info, filled in
       const q = String(link).split(/[~/]/).slice(1).map(x => { try { return decodeURIComponent(x); } catch (e) { return x; } });
       upiPrefill = { flat: q[0] || '', type: q[1] || '', value: q[2] || '' };
-      adminView = 'members';
-      return 'admin';
+      return 'bank';
     }
     const p = String(link || '').split('-');
     if (p[0] === 'building' && ['log', 'tasks', 'services', 'store'].includes(p[1])) {
