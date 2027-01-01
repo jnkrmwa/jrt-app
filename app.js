@@ -408,7 +408,8 @@
       <div class="muted" style="font-size:12px">Paying in parts? Change the amount (e.g. 5000) before you tap Pay.</div>` : '';
     return `${box}<div class="actions" style="margin-top:12px">
         ${isPhone() ? `<a class="btn small ok" href="${esc(upiLink(amount, note))}" data-upinote="${esc(note)}"${edit ? ' data-upiedit' : ''}>💳 Pay ${edit ? '' : rupees(amount) + ' '}by UPI</a>` : ''}
-        <button class="btn small secondary" data-copyupi>📋 Copy UPI ID</button></div>
+        <button class="btn small secondary" data-copyupi>📋 Copy UPI ID</button>
+        ${amount > 0 ? `<button class="btn small secondary" data-copyamt="${Math.round(Number(amount))}">📋 Copy amount</button>` : ''}</div>
       <div class="muted" style="margin-top:4px">UPI ID: <b>${esc(UPI_ID)}</b></div>`;
   }
   // amount box: the Pay link follows it (empty or 0 = the UPI app asks for the amount)
@@ -417,6 +418,15 @@
     if (!box) return;
     const a = box.closest('.card').querySelector('[data-upiedit]');
     if (a) a.href = upiLink(Math.round(Number(box.value) || 0), a.dataset.upinote);
+  });
+  // Copy amount: the amount box if the card has one (part payment), else the amount due - digits only, for pasting
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-copyamt]');
+    if (!b) return;
+    const box = b.closest('.card') && b.closest('.card').querySelector('[data-upiamt]');
+    const amt = String(Math.round(Number(box ? box.value : b.dataset.copyamt) || 0));
+    if (amt === '0') return toast('Enter the amount first');
+    try { await navigator.clipboard.writeText(amt); toast('Amount copied ✅ ₹' + amt); } catch (err) { prompt('Copy the amount:', amt); }
   });
   document.addEventListener('click', async e => {
     if (!e.target.closest('[data-copyupi]')) return;
